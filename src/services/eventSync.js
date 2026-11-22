@@ -41,6 +41,7 @@ export const buildCalendarDescription = (event) =>
     event.bandName ? `Band: ${event.bandName}` : null,
     event.bandEmail ? `Email: ${event.bandEmail}` : null,
     event.venue ? `Venue: ${event.venue}` : null,
+    event.link ? `Link: ${event.link}` : null,
     event.notes ? `Notes: ${event.notes}` : null,
     event.bandId ? 'Requested by band, approved by admin' : 'Booked directly by admin',
   ]

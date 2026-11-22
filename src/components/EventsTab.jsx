@@ -17,6 +17,7 @@ import {
   syncEventToCalendar,
 } from '../services/eventSync'
 import CalendarAuditPanel from './CalendarAuditPanel'
+import { eventLinkLabel, normalizeEventLink } from '../lib/eventLink'
 import '../styles/EventsTab.css'
 
 const getInitialFormData = () => ({
@@ -29,6 +30,7 @@ const getInitialFormData = () => ({
   endMinute: '',
   endPeriod: 'AM',
   description: '',
+  link: '',
   bandEmail: '',
   isRecurring: false,
   recurrenceMode: 'weeks',
@@ -189,6 +191,11 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
       // Convert 12-hour time to 24-hour format
       const startTime = convertTo24Hour(formData.startHour, formData.startMinute, formData.startPeriod)
       const endTime = convertTo24Hour(formData.endHour, formData.endMinute, formData.endPeriod)
+      const link = normalizeEventLink(formData.link)
+      if (link === null) {
+        alert('That link doesn’t look right — use a full web address like https://instagram.com/band')
+        return
+      }
 
       const baseDate = new Date(`${formData.date}T00:00:00`)
       const eventDates = []
@@ -258,6 +265,7 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
             startTime,
             endTime,
             description: formData.description,
+            link,
             bandEmail: formData.bandEmail,
             adminId: user.uid,
             createdAt: new Date(),
@@ -303,6 +311,7 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
       endMinute: endTime12.minute,
       endPeriod: endTime12.period,
       description: event.description,
+      link: event.link || '',
       bandEmail: event.bandEmail,
       isRecurring: false,
       recurrenceMode: 'weeks',
@@ -321,6 +330,11 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
     try {
       const startTime = convertTo24Hour(formData.startHour, formData.startMinute, formData.startPeriod)
       const endTime = convertTo24Hour(formData.endHour, formData.endMinute, formData.endPeriod)
+      const link = normalizeEventLink(formData.link)
+      if (link === null) {
+        alert('That link doesn’t look right — use a full web address like https://instagram.com/band')
+        return
+      }
 
       let eventData = {
         title: formData.title,
@@ -328,6 +342,7 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
         startTime,
         endTime,
         description: formData.description,
+        link,
         bandEmail: formData.bandEmail,
         adminId: user.uid,
         updatedAt: new Date(),
@@ -747,6 +762,9 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
             <p><strong>Date:</strong> {selectedEventDetails.date}</p>
             <p><strong>Time:</strong> {formatTime12Hour(selectedEventDetails.startTime)} - {formatTime12Hour(selectedEventDetails.endTime)}</p>
             <p><strong>Description:</strong> {selectedEventDetails.description || 'N/A'}</p>
+            <p><strong>Link:</strong> {selectedEventDetails.link
+              ? <a href={selectedEventDetails.link} target="_blank" rel="noopener noreferrer">{eventLinkLabel(selectedEventDetails.link)}</a>
+              : 'N/A'}</p>
             <p><strong>Band Email:</strong> {selectedEventDetails.bandEmail || 'N/A'}</p>
             <button onClick={() => setSelectedEventDetails(null)}>Close</button>
           </div>
@@ -838,6 +856,14 @@ function EventsTab({ user, accessToken, setAccessToken, audit }) {
             placeholder="Description"
             value={formData.description}
             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+          />
+          <input
+            type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            placeholder="Link — tickets, Facebook event, band page (optional, shown on the website)"
+            value={formData.link}
+            onChange={(e) => setFormData({ ...formData, link: e.target.value })}
           />
           <input
             type="email"
