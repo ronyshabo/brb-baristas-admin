@@ -3,6 +3,7 @@ import { collection, addDoc, getDocs, query, orderBy, doc, updateDoc, deleteDoc,
 import { db } from '../firebase/config'
 import { fetchMasterWeek, workedFromDays } from '../lib/masterSchedule'
 import BaristaStatementTab from './BaristaStatementTab'
+import GoDaddyReportImport from './GoDaddyReportImport'
 import '../styles/StaffTab.css'
 
 // A person paid $600+ in a calendar year needs a 1099-NEC (non-employee comp).
@@ -16,8 +17,7 @@ function StaffTab({ user }) {
   const [view, setView] = useState('calculator') // calculator, baristas, reports, statements
   const [baristas, setBaristas] = useState([])
   const [selectedWeek, setSelectedWeek] = useState('')
-  const [tipInputMethod, setTipInputMethod] = useState('byHour') // byHour, bulk, manual
-  const [bulkTipData, setBulkTipData] = useState('')
+  const [tipInputMethod, setTipInputMethod] = useState('byHour') // byHour, interactive, manual
   const [dailyTips, setDailyTips] = useState({})
   const [loading, setLoading] = useState(false)
   const [calculation, setCalculation] = useState(null)
@@ -198,88 +198,10 @@ function StaffTab({ user }) {
     }
   }
 
-  const parseBulkTips = () => {
-    const raw = bulkTipData.trim()
-    if (!raw) {
-      alert('Please paste tip data first')
-      return
-    }
-
-    const lines = raw
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean)
-
-    const tips = {}
-    const dayNamePattern = '(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)'
-    const fullDateRegex = new RegExp(`^${dayNamePattern},\\s+[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}$`)
-    const rangeRegex = new RegExp(
-      `${dayNamePattern},\\s+[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}\\s+\\d{1,2}:\\d{2}\\s*(AM|PM)\\s*-\\s*${dayNamePattern},\\s+[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}`,
-      'i'
-    )
-    const amountRegex = /\$([\d,]+(?:\.\d{2})?)/
-
-    let pendingDateText = null
-
-    lines.forEach((line) => {
-      const rangeMatch = line.match(rangeRegex)
-      if (rangeMatch) {
-        // First full date in the range is the business day for tips
-        const firstDateMatch = line.match(new RegExp(`${dayNamePattern},\\s+[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}`))
-        if (firstDateMatch) pendingDateText = firstDateMatch[0]
-      } else if (fullDateRegex.test(line)) {
-        pendingDateText = line
-      }
-
-      const amountMatch = line.match(amountRegex)
-      if (amountMatch && pendingDateText) {
-        const parsedDate = new Date(pendingDateText)
-        if (!Number.isNaN(parsedDate.getTime())) {
-          const dateKey = formatDateKey(parsedDate)
-          const amount = parseFloat(amountMatch[1].replace(/,/g, ''))
-          tips[dateKey] = (tips[dateKey] || 0) + amount
-        }
-        pendingDateText = null
-      }
-    })
-
-    // Fallback for single-line formats containing both date and amount
-    const combinedRegex = new RegExp(
-      `${dayNamePattern},\\s+[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}[\\s\\S]{0,140}?\\$([\\d,]+(?:\\.\\d{2})?)`,
-      'gi'
-    )
-    let combinedMatch
-    while ((combinedMatch = combinedRegex.exec(raw)) !== null) {
-      const dateTextMatch = combinedMatch[0].match(
-        new RegExp(`${dayNamePattern},\\s+[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4}`)
-      )
-      if (!dateTextMatch) continue
-
-      const amountTextMatch = combinedMatch[0].match(amountRegex)
-      if (!amountTextMatch) continue
-
-      const parsedDate = new Date(dateTextMatch[0])
-      if (Number.isNaN(parsedDate.getTime())) continue
-
-      const dateKey = formatDateKey(parsedDate)
-      const amount = parseFloat(amountTextMatch[1].replace(/,/g, ''))
-      if (!Number.isNaN(amount)) {
-        tips[dateKey] = amount
-      }
-    }
-
-    const parsedCount = Object.keys(tips).length
-    if (parsedCount === 0) {
-      alert('Parsed 0 tip entries. Please paste the full GoDaddy rows including the date range and $ amount.')
-      return
-    }
-
-    setDailyTips((prev) => ({ ...prev, ...tips }))
-    alert(`Parsed ${parsedCount} tip ${parsedCount === 1 ? 'entry' : 'entries'}`)
-  }
-
-  const parseSquareAndCalculate = () => {
-    const raw = squareData.trim()
+  // Reads the pasted card report, or the converted text the Interactive
+  // Transactions Report tab passes in (a button click passes its event instead).
+  const parseSquareAndCalculate = (converted) => {
+    const raw = (typeof converted === 'string' ? converted : squareData).trim()
     if (!raw) {
       alert('Please paste the card transaction report first')
       return
@@ -1164,8 +1086,8 @@ function StaffTab({ user }) {
                   <button onClick={() => setTipInputMethod('byHour')} className={tipInputMethod === 'byHour' ? 'active' : ''}>
                     Paste Card Report (Recommended)
                   </button>
-                  <button onClick={() => setTipInputMethod('bulk')} className={tipInputMethod === 'bulk' ? 'active' : ''}>
-                    Paste Daily Totals
+                  <button onClick={() => setTipInputMethod('interactive')} className={tipInputMethod === 'interactive' ? 'active' : ''}>
+                    Interactive Transactions Report
                   </button>
                   <button onClick={() => setTipInputMethod('manual')} className={tipInputMethod === 'manual' ? 'active' : ''}>
                     Manual Entry
@@ -1189,22 +1111,8 @@ function StaffTab({ user }) {
                   </div>
                 )}
 
-                {tipInputMethod === 'bulk' && (
-                  <div className="bulk-entry">
-                    <p className="by-hour-description">
-                      For a report that only gives one tip total per day. The day is split half to the
-                      morning window and half to the evening window, then each half is divided by the
-                      hours each barista covered in it. Less precise than the card report above, but the
-                      day's shares always add back up to the day's tips.
-                    </p>
-                    <textarea 
-                      placeholder="Paste GoDaddy tip report here..."
-                      value={bulkTipData}
-                      onChange={(e) => setBulkTipData(e.target.value)}
-                      rows={10}
-                    />
-                    <button onClick={parseBulkTips}>Parse Tip Data</button>
-                  </div>
+                {tipInputMethod === 'interactive' && (
+                  <GoDaddyReportImport onCalculate={parseSquareAndCalculate} />
                 )}
 
                 {tipInputMethod === 'byHour' && (
@@ -1228,7 +1136,7 @@ function StaffTab({ user }) {
                 )}
               </div>
 
-              {tipInputMethod !== 'byHour' && (
+              {tipInputMethod === 'manual' && (
                 <button onClick={calculateTips} className="calculate-btn">Calculate Tips</button>
               )}
 
