@@ -1,16 +1,27 @@
 import { useState } from 'react'
 import { convertGoDaddyReport } from '../lib/godaddyReport'
 
-// Reads GoDaddy's Interactive Transactions Report and runs the tip calculation on it.
-function GoDaddyReportImport({ onCalculate }) {
-  const [pasted, setPasted] = useState('')
+// Reads GoDaddy's Interactive Transactions Report and runs the tip calculation on
+// it. onClear drops the last results, so they can't be saved as this report's.
+function GoDaddyReportImport({ onCalculate, onClear }) {
+  const [text, setText] = useState('')
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
 
-  const read = (text) => {
+  const changeText = (value) => {
+    setText(value)
+    setReport(null)
+    setError('')
+    onClear()
+  }
+
+  const calculate = (value) => {
+    onClear()
     try {
-      setReport(convertGoDaddyReport(text))
+      const converted = convertGoDaddyReport(value)
+      setReport(converted)
       setError('')
+      onCalculate(converted.text)
     } catch (err) {
       setReport(null)
       setError(err.message)
@@ -22,11 +33,12 @@ function GoDaddyReportImport({ onCalculate }) {
     // Cleared so choosing the same file again still fires a change.
     e.target.value = ''
     if (!file) return
-    setPasted('')
     try {
-      read(await file.text())
+      const contents = await file.text()
+      changeText(contents)
+      calculate(contents)
     } catch (err) {
-      setReport(null)
+      changeText('')
       setError(`Could not open the file: ${err.message}`)
     }
   }
@@ -37,34 +49,33 @@ function GoDaddyReportImport({ onCalculate }) {
     <div className="bulk-entry">
       <p className="by-hour-description">
         For GoDaddy's <strong>Interactive Transactions Report</strong> (.csv). Choose the
-        downloaded file, or paste its contents. Only completed transactions are counted.
+        downloaded file and the tips are calculated right away, or paste its contents and
+        click the button. Only completed transactions are counted. Each one is split evenly
+        among whoever was clocked on at that minute.
       </p>
       <input type="file" accept=".csv,text/csv" aria-label="GoDaddy report file" onChange={handleFile} />
       <textarea
         placeholder="...or paste the report here"
-        value={pasted}
-        onChange={(e) => { setPasted(e.target.value); setReport(null); setError('') }}
-        rows={6}
+        value={text}
+        onChange={(e) => changeText(e.target.value)}
+        rows={10}
       />
-      {pasted.trim() && !report && <button onClick={() => read(pasted)}>Read Report</button>}
+      <button onClick={() => calculate(text)}>Parse & Calculate Tips</button>
 
       {error && <p className="unmatched-warning" role="alert">{error}</p>}
 
       {report && (
-        <>
-          <div>
-            <p><strong>Tips in report:</strong> ${report.totalTips.toFixed(2)}</p>
-            <p>{report.completed} completed transactions, {report.withTips} with tips</p>
-            {skipped.length > 0 && (
-              <p>Not counted: {skipped.map(([status, count]) => `${count} ${status}`).join(', ')}</p>
-            )}
-            {report.duplicates > 0 && <p>Repeated rows ignored: {report.duplicates}</p>}
-            <ul>
-              {report.days.map(({ day, tips }) => <li key={day}>{day}: ${tips.toFixed(2)}</li>)}
-            </ul>
-          </div>
-          <button onClick={() => onCalculate(report.text)}>Calculate Tips</button>
-        </>
+        <div>
+          <p><strong>Tips in report:</strong> ${report.totalTips.toFixed(2)}</p>
+          <p>{report.completed} completed transactions, {report.withTips} with tips</p>
+          {skipped.length > 0 && (
+            <p>Not counted: {skipped.map(([status, count]) => `${count} ${status}`).join(', ')}</p>
+          )}
+          {report.duplicates > 0 && <p>Repeated rows ignored: {report.duplicates}</p>}
+          <ul>
+            {report.days.map(({ day, tips }) => <li key={day}>{day}: ${tips.toFixed(2)}</li>)}
+          </ul>
+        </div>
       )}
     </div>
   )

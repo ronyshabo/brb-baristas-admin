@@ -1112,7 +1112,10 @@ function StaffTab({ user }) {
                 )}
 
                 {tipInputMethod === 'interactive' && (
-                  <GoDaddyReportImport onCalculate={parseSquareAndCalculate} />
+                  <GoDaddyReportImport
+                    onCalculate={parseSquareAndCalculate}
+                    onClear={() => { setCalculation(null); setReportText('') }}
+                  />
                 )}
 
                 {tipInputMethod === 'byHour' && (
